@@ -1,0 +1,766 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+  <meta name="apple-mobile-web-app-capable" content="yes"/>
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+  <meta name="apple-mobile-web-app-title" content="Tea Break"/>
+  <title>Tea Break</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com"/>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body, #root { height: 100%; width: 100%; overflow-x: hidden; background: #1A0F04; }
+    body { font-family: 'DM Sans', sans-serif; }
+    @keyframes fadeSlideIn { from { opacity:0; transform:translateY(6px); } to { opacity:1; transform:translateY(0); } }
+    input:focus, select:focus, textarea:focus { outline: none; border-color: #B83018 !important; }
+    input[type="date"]::-webkit-calendar-picker-indicator { opacity: 0.5; }
+    ::-webkit-scrollbar { width: 4px; height: 4px; }
+    ::-webkit-scrollbar-track { background: #EFE0B0; }
+    ::-webkit-scrollbar-thumb { background: #C0A040; border-radius: 4px; }
+    ::placeholder { color: #9B6830; opacity: 0.75; }
+    textarea { caret-color: #B83018; }
+    select option { background: #F7EDD0; color: #1A0C02; }
+  </style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useRef, useEffect } = React;
+
+const C = {
+  paper:"#F7EDD0", paperMid:"#EFE0B0", paperDark:"#DCC878", paperDeep:"#C0A040",
+  wood:"#1A0F04", woodMid:"#251508", woodLight:"#382010", woodBorder:"#503018", woodText:"#F0DFA8",
+  ink:"#1A0C02", inkMid:"#3A1E08", inkLight:"#6B3E14", inkFaint:"#9B6830",
+  cinnabar:"#B83018", cinnabarBg:"#FAE8E0",
+  gold:"#A87010", goldBright:"#C89020", goldBg:"#FAF0D8",
+  jade:"#2A6840", jadeBright:"#3A8858", jadeBg:"#E4F2EA",
+  zhFade:"#C0A040", zhFainter:"#D4B850",
+  shadow:"rgba(26,15,4,0.10)", shadowMid:"rgba(26,15,4,0.18)",
+};
+
+const PRIORITIES = {
+  high:   { label:"Urgent", color:C.cinnabar,  bg:C.cinnabarBg, darkBg:"#5A1008" },
+  medium: { label:"Medium", color:C.gold,      bg:C.goldBg,     darkBg:"#4A3008" },
+  low:    { label:"Low",    color:C.jadeBright, bg:C.jadeBg,    darkBg:"#103820" },
+};
+
+const CATS = ["personal","work","creative","errands","health"];
+const CAT_COLOR = { personal:C.jade, work:C.cinnabar, creative:C.gold, errands:"#8B5818", health:C.jadeBright };
+const CAT_BG    = { personal:C.jadeBg, work:C.cinnabarBg, creative:C.goldBg, errands:"#FBF0DC", health:C.jadeBg };
+
+const HEALTH = {
+  thriving:{ label:"Flourishing", color:C.jadeBright, bg:C.jadeBg,    darkBg:"#103820" },
+  growing: { label:"Steeping",    color:C.gold,       bg:C.goldBg,    darkBg:"#4A3008" },
+  wilting: { label:"Wilting",     color:C.cinnabar,   bg:C.cinnabarBg,darkBg:"#5A1008" },
+};
+
+const KCOLS = [
+  { id:"todo",       label:"To Do",       sub:"未開始", bg:"#EFE0B0", border:"#C0A040" },
+  { id:"inprogress", label:"In Progress", sub:"進行中", bg:"#FAF0D8", border:"#C09020" },
+  { id:"review",     label:"Review",      sub:"審閱",   bg:"#FAE8E0", border:"#C08070" },
+  { id:"done",       label:"Done",        sub:"完成",   bg:"#E4F2EA", border:"#70C088" },
+];
+
+const NOTE_THEMES = [
+  { bg:"#FAF2D8", border:"#D4B860", text:C.ink,     accent:C.gold       },
+  { bg:"#E8F4EE", border:"#90C8A0", text:"#0E2A18", accent:C.jadeBright },
+  { bg:"#FAE8E0", border:"#D8A090", text:"#280808", accent:C.cinnabar   },
+  { bg:"#F0EAFA", border:"#B8A8D8", text:"#180828", accent:"#7050A8"    },
+  { bg:"#E8F2F8", border:"#90B4D0", text:"#081828", accent:"#305878"    },
+];
+
+const uid    = () => Date.now() + "-" + Math.random().toString(36).slice(2);
+const today  = () => new Date().toISOString().split("T")[0];
+const fmtD   = d => { if (!d) return ""; return new Date(d+"T00:00:00").toLocaleDateString("en-US",{month:"short",day:"numeric"}); };
+const dayDiff= (a,b) => Math.round((new Date(b)-new Date(a))/86400000);
+
+const inp = {
+  width:"100%", padding:"10px 13px", borderRadius:8,
+  border:"1.5px solid "+C.paperDark, background:"rgba(255,255,255,0.38)",
+  color:C.ink, fontFamily:"'DM Sans', sans-serif", fontSize:14,
+  outline:"none", boxSizing:"border-box",
+};
+
+function ProgressBar({ value, color, height }) {
+  return (
+    <div style={{background:C.paperDark, borderRadius:20, height:height||6, overflow:"hidden"}}>
+      <div style={{width:Math.min(100,Math.max(0,value))+"%", height:"100%", background:color||C.jade, borderRadius:20, transition:"width 0.6s ease"}}/>
+    </div>
+  );
+}
+
+function SectionTitle({ text, sub }) {
+  return (
+    <div style={{display:"flex", alignItems:"center", gap:10, marginBottom:14}}>
+      <div style={{flex:1, height:1, background:"linear-gradient(to right, transparent, "+C.paperDeep+")"}}/>
+      <div style={{textAlign:"center"}}>
+        {sub && <div style={{fontSize:9, color:C.zhFade, letterSpacing:"0.2em", fontFamily:"serif", marginBottom:1}}>{sub}</div>}
+        <div style={{fontSize:10, color:C.inkLight, letterSpacing:"0.16em", textTransform:"uppercase", fontWeight:500}}>{text}</div>
+      </div>
+      <div style={{flex:1, height:1, background:"linear-gradient(to left, transparent, "+C.paperDeep+")"}}/>
+    </div>
+  );
+}
+
+function Divider({ opacity }) {
+  return (
+    <div style={{display:"flex", alignItems:"center", gap:8, margin:"4px 0"}}>
+      <div style={{flex:1, height:1, background:C.paperDeep, opacity:opacity||0.5}}/>
+      <div style={{width:6, height:6, borderRadius:"50%", background:C.gold, opacity:opacity||0.7, flexShrink:0}}/>
+      <div style={{flex:1, height:1, background:C.paperDeep, opacity:opacity||0.5}}/>
+    </div>
+  );
+}
+
+function LeafMark({ accent }) {
+  return (
+    <div style={{position:"absolute", bottom:8, right:10, opacity:0.08, userSelect:"none", pointerEvents:"none"}}>
+      <svg width="22" height="11" viewBox="0 0 22 11">
+        <path d="M 0 5.5 C 4 0, 18 0, 22 5.5 C 18 11, 4 11, 0 5.5 Z" fill={accent}/>
+      </svg>
+    </div>
+  );
+}
+
+function GanttChart({ cards, projectStart, projectEnd }) {
+  const gt = cards.filter(c => c.startDate && c.endDate);
+  if (!gt.length) return <div style={{textAlign:"center", padding:20, color:C.inkFaint, fontSize:13, fontStyle:"italic"}}>Add dates to board cards to see the timeline</div>;
+  const start = projectStart || gt.reduce((a,t)=>t.startDate<a?t.startDate:a, gt[0].startDate);
+  const end   = projectEnd   || gt.reduce((a,t)=>t.endDate>a?t.endDate:a,     gt[0].endDate);
+  const total = Math.max(dayDiff(start,end),1);
+  const tPct  = Math.min(100, Math.max(0, (dayDiff(start,today())/total)*100));
+  const weeks = [];
+  const cur = new Date(start+"T00:00:00");
+  while (cur <= new Date(end+"T00:00:00")) {
+    weeks.push(cur.toLocaleDateString("en-US",{month:"short",day:"numeric"}));
+    cur.setDate(cur.getDate()+7);
+  }
+  return (
+    <div style={{overflowX:"auto"}}>
+      <div style={{minWidth:300}}>
+        <div style={{display:"flex", marginBottom:7, paddingLeft:88}}>
+          {weeks.map((w,i)=><div key={i} style={{flex:1, fontSize:9, color:C.inkLight, minWidth:34}}>{w}</div>)}
+        </div>
+        {gt.map(t=>{
+          const left= Math.max(0,(dayDiff(start,t.startDate)/total)*100);
+          const w   = Math.max(2,(dayDiff(t.startDate,t.endDate)/total)*100);
+          const bc  = t.kanbanCol==="done"?C.jade:t.kanbanCol==="inprogress"?C.gold:t.kanbanCol==="review"?C.cinnabar:C.inkFaint;
+          return (
+            <div key={t.id} style={{display:"flex", alignItems:"center", marginBottom:6, gap:5}}>
+              <div style={{width:83, flexShrink:0, fontSize:11, color:C.inkMid, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap"}} title={t.text}>{t.text}</div>
+              <div style={{flex:1, position:"relative", height:16, background:C.paperDark, borderRadius:4}}>
+                <div style={{position:"absolute", left:left+"%", width:w+"%", height:"100%", background:bc, borderRadius:4, minWidth:5, opacity:0.75}}/>
+                <div style={{position:"absolute", left:tPct+"%", top:0, bottom:0, width:2, background:C.cinnabar, zIndex:2, opacity:0.7}}/>
+              </div>
+            </div>
+          );
+        })}
+        <div style={{paddingLeft:88, height:14, position:"relative"}}>
+          <div style={{position:"absolute", fontSize:10, color:C.cinnabar, fontStyle:"italic", transform:"translateX(-50%)", left:"calc(88px + "+tPct+"% * (100% - 88px) / 100)"}}>today</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function KanbanCard({ card, onDelete, onMove, onUpdate }) {
+  const p = PRIORITIES[card.priority]||PRIORITIES.low;
+  const [editing, setEditing] = useState(false);
+  const [dates, setDates]     = useState({start:card.startDate||"", end:card.endDate||""});
+  const save = () => { onUpdate(card.id,{startDate:dates.start,endDate:dates.end}); setEditing(false); };
+  return (
+    <div style={{background:"rgba(255,255,255,0.5)", border:"1.5px solid "+C.paperDark, borderLeft:"3px solid "+p.color, borderRadius:8, padding:"9px 10px", marginBottom:7}}>
+      <div style={{display:"flex", justifyContent:"space-between"}}>
+        <div style={{fontSize:13, color:C.ink, flex:1, lineHeight:1.4}}>{card.text}</div>
+        <button onClick={()=>onDelete(card.id)} style={{background:"none", border:"none", cursor:"pointer", color:C.inkFaint, fontSize:13, padding:0, marginLeft:5}}>×</button>
+      </div>
+      <div style={{display:"flex", gap:5, marginTop:5, flexWrap:"wrap"}}>
+        <span style={{fontSize:10, padding:"1px 8px", borderRadius:20, background:p.bg, color:p.color}}>{p.label}</span>
+        {card.category && <span style={{fontSize:10, padding:"1px 8px", borderRadius:20, background:CAT_BG[card.category]||C.paperMid, color:CAT_COLOR[card.category]||C.inkMid}}>{card.category}</span>}
+      </div>
+      {!editing
+        ? <div onClick={()=>setEditing(true)} style={{marginTop:6, fontSize:10, color:C.inkFaint, cursor:"pointer", fontStyle:"italic"}}>
+            {card.startDate ? fmtD(card.startDate)+" → "+fmtD(card.endDate) : <span style={{color:C.paperDark}}>+ add timeline dates</span>}
+          </div>
+        : <div style={{marginTop:7, display:"flex", gap:4, flexWrap:"wrap", alignItems:"center"}}>
+            <input type="date" value={dates.start} onChange={e=>setDates(d=>({...d,start:e.target.value}))} style={{...inp, width:"auto", padding:"3px 6px", fontSize:10}}/>
+            <span style={{color:C.inkFaint, fontSize:10}}>→</span>
+            <input type="date" value={dates.end}   onChange={e=>setDates(d=>({...d,end:e.target.value}))}   style={{...inp, width:"auto", padding:"3px 6px", fontSize:10}}/>
+            <button onClick={save}              style={{padding:"3px 8px", borderRadius:6, background:C.jadeBg, border:"1px solid "+C.jadeBright, color:C.jade,    cursor:"pointer", fontSize:10}}>✓</button>
+            <button onClick={()=>setEditing(false)} style={{padding:"3px 8px", borderRadius:6, background:"transparent", border:"1px solid "+C.paperDark, color:C.inkFaint, cursor:"pointer", fontSize:10}}>✕</button>
+          </div>
+      }
+      <div style={{display:"flex", gap:4, marginTop:7, flexWrap:"wrap"}}>
+        {KCOLS.filter(c=>c.id!==card.kanbanCol).map(c=>(
+          <button key={c.id} onClick={()=>onMove(card.id,c.id)} style={{fontSize:10, padding:"2px 8px", borderRadius:20, cursor:"pointer", background:"transparent", border:"1px solid "+C.paperDark, color:C.inkFaint}}>→ {c.label}</button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function ActiveTab({ project, tasks, allProjects, onSetCurrent, onAddCard, onDeleteCard, onMoveCard, onUpdateCard, onAddMilestone, onToggleMilestone, onDeleteMilestone }) {
+  const [view,      setView]     = useState("board");
+  const [newCard,   setNewCard]  = useState({text:"", priority:"medium", category:""});
+  const [addingCol, setAddingCol]= useState(null);
+  const [newMs,     setNewMs]    = useState("");
+
+  if (!project) return (
+    <div style={{textAlign:"center", paddingTop:24, animation:"fadeSlideIn 0.3s ease"}}>
+      <div style={{fontFamily:"serif", fontSize:42, color:C.zhFade, marginBottom:12, opacity:0.5}}>茶</div>
+      <div style={{color:C.inkLight, fontSize:14, marginBottom:20}}>No active project — select one below</div>
+      {allProjects.map(p=>(
+        <button key={p.id} onClick={()=>onSetCurrent(p.id)} style={{display:"block", width:"100%", padding:"12px 16px", borderRadius:10, background:"rgba(255,255,255,0.4)", border:"1.5px solid "+C.paperDark, cursor:"pointer", fontSize:14, color:C.ink, marginBottom:8, textAlign:"left"}}>◈ {p.name}</button>
+      ))}
+    </div>
+  );
+
+  const cards  = project.kanbanCards||[];
+  const linked = tasks.filter(t=>t.projectId===project.id);
+  const done   = linked.filter(t=>t.done).length;
+  const pct    = linked.length>0 ? Math.round((done/linked.length)*100) : 0;
+  const health = HEALTH[project.health]||HEALTH.growing;
+  const ms     = project.milestones||[];
+
+  return (
+    <div style={{animation:"fadeSlideIn 0.3s ease"}}>
+      <div style={{background:"linear-gradient(135deg,"+C.wood+","+C.woodLight+")", borderRadius:12, padding:"14px 16px", marginBottom:14, border:"1px solid "+C.woodBorder, boxShadow:"0 4px 16px "+C.shadowMid, position:"relative", overflow:"hidden"}}>
+        <div style={{position:"absolute", top:8, right:10, fontFamily:"serif", fontSize:30, color:C.woodBorder, opacity:0.5, userSelect:"none"}}>項目</div>
+        <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:10}}>
+          <div>
+            <div style={{fontWeight:600, fontSize:17, color:C.woodText}}>{project.name}</div>
+            {project.description && <div style={{fontSize:12, color:"#A08050", marginTop:2}}>{project.description}</div>}
+          </div>
+          <span style={{fontSize:11, padding:"3px 10px", borderRadius:20, background:health.darkBg, color:health.color, border:"1px solid "+health.color+"50", flexShrink:0, marginLeft:8}}>{health.label}</span>
+        </div>
+        <div style={{marginBottom:8}}>
+          <div style={{display:"flex", justifyContent:"space-between", marginBottom:5}}>
+            <span style={{fontSize:11, color:"#907050"}}>{done}/{linked.length} tasks</span>
+            <span style={{fontSize:11, color:C.woodText, fontWeight:600}}>{pct}%</span>
+          </div>
+          <div style={{background:C.woodBorder, borderRadius:20, height:8, overflow:"hidden"}}>
+            <div style={{width:pct+"%", height:"100%", background:pct===100?C.jadeBright:pct>60?C.jade:pct>30?C.gold:C.cinnabar, borderRadius:20, transition:"width 0.6s ease"}}/>
+          </div>
+        </div>
+        <div style={{display:"flex", gap:8, alignItems:"center"}}>
+          {project.dueDate && <span style={{fontSize:11, color:"#907050"}}>Due {fmtD(project.dueDate)}</span>}
+          <button onClick={()=>onSetCurrent(null)} style={{marginLeft:"auto", fontSize:11, padding:"3px 10px", borderRadius:20, background:"transparent", border:"1px solid "+C.woodBorder, cursor:"pointer", color:"#907050"}}>switch ↕</button>
+        </div>
+      </div>
+
+      <div style={{display:"flex", gap:4, marginBottom:16}}>
+        {[["board","Board"],["gantt","Timeline"],["overview","Overview"]].map(([v,label])=>(
+          <button key={v} onClick={()=>setView(v)} style={{flex:1, padding:"8px 4px", borderRadius:8, cursor:"pointer", background:view===v?C.wood:"transparent", border:"1.5px solid "+(view===v?C.wood:C.paperDark), color:view===v?C.woodText:C.inkLight, fontSize:12, fontWeight:view===v?600:400, transition:"all 0.15s"}}>{label}</button>
+        ))}
+      </div>
+
+      {view==="board" && (
+        <div style={{display:"flex", gap:7, overflowX:"auto", paddingBottom:6}}>
+          {KCOLS.map(col=>{
+            const cc = cards.filter(c=>c.kanbanCol===col.id);
+            return (
+              <div key={col.id} style={{minWidth:150, flex:"0 0 150px"}}>
+                <div style={{background:col.bg, borderRadius:"8px 8px 0 0", padding:"7px 10px", display:"flex", alignItems:"center", gap:5, border:"1.5px solid "+col.border, borderBottom:"none"}}>
+                  <span style={{fontWeight:600, fontSize:11, color:C.ink, flex:1}}>{col.label}</span>
+                  <span style={{fontFamily:"serif", fontSize:8, color:C.zhFade}}>{col.sub}</span>
+                  <span style={{fontSize:10, color:C.inkFaint, marginLeft:3}}>{cc.length}</span>
+                </div>
+                <div style={{background:col.bg, borderRadius:"0 0 8px 8px", padding:"7px 6px", minHeight:180, border:"1.5px solid "+col.border, borderTop:"1px solid "+col.border+"60"}}>
+                  {cc.map(card=>(
+                    <KanbanCard key={card.id} card={card} onDelete={onDeleteCard} onMove={onMoveCard} onUpdate={onUpdateCard}/>
+                  ))}
+                  {addingCol===col.id
+                    ? <div style={{background:"rgba(255,255,255,0.6)", borderRadius:8, padding:9, border:"1px solid "+C.paperDark}}>
+                        <input value={newCard.text} onChange={e=>setNewCard(p=>({...p,text:e.target.value}))} placeholder="task..." style={{...inp, fontSize:13, padding:"7px 9px", marginBottom:7}} autoFocus/>
+                        <div style={{display:"flex", gap:4, marginBottom:7}}>
+                          {Object.entries(PRIORITIES).map(([k,v])=>(
+                            <button key={k} onClick={()=>setNewCard(p=>({...p,priority:k}))} style={{padding:"2px 8px", borderRadius:20, cursor:"pointer", fontSize:10, background:newCard.priority===k?v.bg:"transparent", border:"1px solid "+(newCard.priority===k?v.color:C.paperDark), color:newCard.priority===k?v.color:C.inkFaint}}>{v.label}</button>
+                          ))}
+                        </div>
+                        <div style={{display:"flex", gap:4}}>
+                          <button onClick={()=>{ if(newCard.text.trim()){ onAddCard({...newCard,id:uid(),kanbanCol:col.id,text:newCard.text.trim()}); setNewCard({text:"",priority:"medium",category:""}); setAddingCol(null); }}} style={{flex:1, padding:6, borderRadius:6, background:C.wood, border:"none", color:C.woodText, cursor:"pointer", fontSize:11}}>Add</button>
+                          <button onClick={()=>setAddingCol(null)} style={{padding:"6px 9px", borderRadius:6, background:"transparent", border:"1px solid "+C.paperDark, cursor:"pointer", fontSize:11, color:C.inkFaint}}>✕</button>
+                        </div>
+                      </div>
+                    : <button onClick={()=>setAddingCol(col.id)} style={{width:"100%", padding:6, borderRadius:6, background:"transparent", border:"1px dashed "+C.paperDeep, cursor:"pointer", color:C.inkFaint, fontSize:11, marginTop:4}}>+ add</button>
+                  }
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {view==="gantt" && (
+        <div>
+          <div style={{background:"rgba(255,255,255,0.35)", borderRadius:10, padding:14, border:"1.5px solid "+C.paperDark, marginBottom:10}}>
+            <GanttChart cards={cards} projectStart={project.startDate} projectEnd={project.dueDate}/>
+          </div>
+          <div style={{fontSize:11, color:C.inkFaint, fontStyle:"italic", textAlign:"center"}}>Red line marks today</div>
+        </div>
+      )}
+
+      {view==="overview" && (
+        <div>
+          <SectionTitle text="Milestones" sub="里程碑"/>
+          {ms.map(m=>(
+            <div key={m.id} style={{display:"flex", alignItems:"center", gap:9, padding:"9px 12px", marginBottom:6, background:m.done?"rgba(180,230,200,0.35)":"rgba(255,255,255,0.4)", borderRadius:8, border:"1.5px solid "+(m.done?"#90C8A0":C.paperDark)}}>
+              <button onClick={()=>onToggleMilestone(project.id,m.id)} style={{width:17, height:17, borderRadius:4, border:"2px solid "+(m.done?C.jadeBright:C.inkFaint), background:m.done?C.jadeBright:"transparent", cursor:"pointer", flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, color:"#fff"}}>{m.done?"✓":""}</button>
+              <span style={{flex:1, fontSize:14, color:m.done?C.inkLight:C.ink, textDecoration:m.done?"line-through":"none", opacity:m.done?0.7:1}}>{m.text}</span>
+              <button onClick={()=>onDeleteMilestone(project.id,m.id)} style={{background:"none", border:"none", cursor:"pointer", color:C.inkFaint, fontSize:12, padding:0}}>×</button>
+            </div>
+          ))}
+          <div style={{display:"flex", gap:6, marginBottom:16}}>
+            <input value={newMs} onChange={e=>setNewMs(e.target.value)} onKeyDown={e=>{ if(e.key==="Enter"&&newMs.trim()){ onAddMilestone(project.id,newMs.trim()); setNewMs(""); }}} placeholder="add a milestone..." style={{...inp, flex:1, fontSize:13, padding:"8px 12px"}}/>
+            <button onClick={()=>{ if(newMs.trim()){ onAddMilestone(project.id,newMs.trim()); setNewMs(""); }}} style={{padding:"8px 14px", borderRadius:8, background:C.wood, border:"none", color:C.woodText, cursor:"pointer", fontSize:14}}>+</button>
+          </div>
+          <SectionTitle text="Linked Tasks" sub="關聯任務"/>
+          {linked.length===0
+            ? <div style={{textAlign:"center", color:C.inkFaint, fontSize:13, padding:"14px 0"}}>No tasks linked yet</div>
+            : linked.map(t=>{ const p=PRIORITIES[t.priority]||PRIORITIES.low; return (
+                <div key={t.id} style={{display:"flex", alignItems:"center", gap:9, padding:"9px 12px", marginBottom:6, background:"rgba(255,255,255,0.4)", borderRadius:8, border:"1.5px solid "+C.paperDark, borderLeft:"3px solid "+p.color, opacity:t.done?0.55:1}}>
+                  <div style={{width:15, height:15, borderRadius:"50%", border:"2px solid "+(t.done?C.jadeBright:p.color), background:t.done?C.jadeBright:"transparent", flexShrink:0, display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, color:"#fff"}}>{t.done?"✓":""}</div>
+                  <span style={{flex:1, fontSize:13, color:C.ink, textDecoration:t.done?"line-through":"none"}}>{t.text}</span>
+                </div>
+              );})
+          }
+        </div>
+      )}
+    </div>
+  );
+}
+
+function TodoItem({ task, projects, onToggle, onDelete, onAssign }) {
+  const [showAssign, setShowAssign] = useState(false);
+  const [swiped,     setSwiped]     = useState(false);
+  const startX = useRef(null);
+  const p       = PRIORITIES[task.priority]||PRIORITIES.low;
+  const project = projects.find(pr=>pr.id===task.projectId);
+  const hts = e => { startX.current=e.touches[0].clientX; };
+  const hte = e => { if(!startX.current)return; const d=startX.current-e.changedTouches[0].clientX; if(d>60)setSwiped(true); else if(d<-30)setSwiped(false); startX.current=null; };
+  return (
+    <div style={{marginBottom:7}}>
+      <div style={{position:"relative", overflow:"hidden", borderRadius:9}} onTouchStart={hts} onTouchEnd={hte}>
+        <div style={{position:"absolute", right:0, top:0, bottom:0, display:"flex", opacity:swiped?1:0, pointerEvents:swiped?"all":"none"}}>
+          <button onClick={()=>{ setShowAssign(a=>!a); setSwiped(false); }} style={{padding:"0 13px", background:C.goldBg,    border:"none", cursor:"pointer", fontSize:13, color:C.gold}}>◈</button>
+          <button onClick={()=>onDelete(task.id)}                          style={{padding:"0 13px", background:C.cinnabarBg, border:"none", cursor:"pointer", fontSize:13, color:C.cinnabar}}>✕</button>
+        </div>
+        <div style={{display:"flex", alignItems:"flex-start", gap:10, padding:"11px 13px", background:task.done?"rgba(200,185,150,0.25)":"rgba(255,255,255,0.45)", border:"1.5px solid "+C.paperDark, borderLeft:"3px solid "+p.color, borderRadius:9, transform:swiped?"translateX(-90px)":"translateX(0)", transition:"transform 0.2s ease", opacity:task.done?0.65:1}}>
+          <button onClick={()=>onToggle(task.id)} style={{width:19, height:19, borderRadius:"50%", flexShrink:0, marginTop:1, border:"2px solid "+(task.done?C.jadeBright:p.color), background:task.done?C.jadeBright:"transparent", cursor:"pointer", display:"flex", alignItems:"center", justifyContent:"center", fontSize:9, color:"#fff"}}>{task.done?"✓":""}</button>
+          <div style={{flex:1, minWidth:0}}>
+            <div style={{fontSize:14, color:C.ink, textDecoration:task.done?"line-through":"none", lineHeight:1.4}}>{task.text}</div>
+            <div style={{display:"flex", gap:5, marginTop:4, flexWrap:"wrap", alignItems:"center"}}>
+              {project   && <span style={{fontSize:10, padding:"1px 8px", borderRadius:20, background:C.goldBg, color:C.gold, border:"1px solid "+C.gold+"50"}}>◈ {project.name}</span>}
+              {task.category && <span style={{fontSize:10, padding:"1px 8px", borderRadius:20, background:CAT_BG[task.category]||C.paperMid, color:CAT_COLOR[task.category]||C.inkMid}}>{task.category}</span>}
+              {task.dueDate  && <span style={{fontSize:10, color:C.inkFaint}}>{task.dueDate}</span>}
+              <span style={{fontSize:10, color:p.color}}>{p.label}</span>
+            </div>
+          </div>
+          <div style={{display:"flex", gap:3}}>
+            <button onClick={()=>setShowAssign(a=>!a)} style={{background:"none", border:"none", cursor:"pointer", fontSize:13, padding:0, color:C.inkFaint}}>◈</button>
+            <button onClick={()=>onDelete(task.id)}    style={{background:"none", border:"none", cursor:"pointer", color:C.inkFaint, fontSize:15, padding:0}}>×</button>
+          </div>
+        </div>
+      </div>
+      {showAssign && (
+        <div style={{background:"rgba(220,195,150,0.3)", borderRadius:"0 0 9px 9px", padding:"9px 12px", border:"1.5px solid "+C.paperDark, borderTop:"none", animation:"fadeSlideIn 0.2s ease"}}>
+          <div style={{fontSize:11, color:C.inkLight, marginBottom:6}}>Link to project:</div>
+          <div style={{display:"flex", gap:5, flexWrap:"wrap"}}>
+            <button onClick={()=>{ onAssign(task.id,null); setShowAssign(false); }} style={{padding:"3px 9px", borderRadius:20, fontSize:11, background:!task.projectId?C.paperDark:"transparent", border:"1px solid "+C.paperDark, cursor:"pointer", color:C.inkLight}}>none</button>
+            {projects.map(pr=>(
+              <button key={pr.id} onClick={()=>{ onAssign(task.id,pr.id); setShowAssign(false); }} style={{padding:"3px 9px", borderRadius:20, fontSize:11, background:task.projectId===pr.id?C.goldBg:"transparent", border:"1px solid "+(task.projectId===pr.id?C.gold:C.paperDark), cursor:"pointer", color:task.projectId===pr.id?C.gold:C.inkLight}}>◈ {pr.name}</button>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function AddTaskForm({ onAdd, projects }) {
+  const [text, setText]         = useState("");
+  const [priority, setPriority] = useState("medium");
+  const [category, setCategory] = useState("");
+  const [dueDate,  setDueDate]  = useState("");
+  const [projectId,setProject]  = useState("");
+  const [expanded, setExpanded] = useState(false);
+  const submit = () => {
+    if (!text.trim()) return;
+    onAdd({text:text.trim(), priority, category, dueDate, projectId:projectId||null, done:false, id:uid()});
+    setText(""); setDueDate(""); setCategory(""); setPriority("medium"); setProject(""); setExpanded(false);
+  };
+  return (
+    <div style={{marginBottom:14}}>
+      <div style={{display:"flex", gap:7, marginBottom:expanded?9:0}}>
+        <input value={text} onChange={e=>setText(e.target.value)} onKeyDown={e=>e.key==="Enter"&&submit()} onFocus={()=>setExpanded(true)} placeholder="Write a task for today..." style={{...inp, flex:1}}/>
+        <button onClick={submit} style={{padding:"10px 15px", borderRadius:8, background:C.wood, border:"none", color:C.woodText, cursor:"pointer", fontSize:18, flexShrink:0}}>+</button>
+      </div>
+      {expanded && (
+        <div style={{display:"flex", gap:5, flexWrap:"wrap", animation:"fadeSlideIn 0.2s ease"}}>
+          {Object.entries(PRIORITIES).map(([k,v])=>(
+            <button key={k} onClick={()=>setPriority(k)} style={{padding:"4px 10px", borderRadius:20, cursor:"pointer", fontSize:11, background:priority===k?v.bg:"transparent", border:"1.5px solid "+(priority===k?v.color:C.paperDark), color:priority===k?v.color:C.inkFaint}}>{v.label}</button>
+          ))}
+          <select value={category} onChange={e=>setCategory(e.target.value)} style={{...inp, width:"auto", padding:"5px 9px", fontSize:12}}>
+            <option value="">category</option>
+            {CATS.map(c=><option key={c} value={c}>{c}</option>)}
+          </select>
+          <input type="date" value={dueDate} onChange={e=>setDueDate(e.target.value)} style={{...inp, width:"auto", padding:"5px 9px", fontSize:12}}/>
+          {projects.length>0 && (
+            <select value={projectId} onChange={e=>setProject(e.target.value)} style={{...inp, width:"auto", padding:"5px 9px", fontSize:12}}>
+              <option value="">no project</option>
+              {projects.map(p=><option key={p.id} value={p.id}>◈ {p.name}</option>)}
+            </select>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function StickyCanvas({ canvasData, onSave }) {
+  const ref  = useRef(null);
+  const last = useRef(null);
+  const [drawing,setDrawing] = useState(false);
+  const [color,  setColor]   = useState(C.ink);
+  const [size,   setSize]    = useState(2);
+  const palette = [C.ink,C.cinnabar,C.gold,C.jade,"#7050A8","#305878"];
+  useEffect(()=>{ if(canvasData&&ref.current){ const img=new Image(); img.onload=()=>ref.current.getContext("2d").drawImage(img,0,0); img.src=canvasData; }},[]);
+  const pos = (e,cv)=>{ const r=cv.getBoundingClientRect(); const t=e.touches?e.touches[0]:e; return{x:(t.clientX-r.left)*(cv.width/r.width),y:(t.clientY-r.top)*(cv.height/r.height)}; };
+  const sd  = e=>{ e.preventDefault(); setDrawing(true); last.current=pos(e,ref.current); };
+  const dr  = e=>{ e.preventDefault(); if(!drawing)return; const ctx=ref.current.getContext("2d"); const p=pos(e,ref.current); ctx.beginPath(); ctx.moveTo(last.current.x,last.current.y); ctx.lineTo(p.x,p.y); ctx.strokeStyle=color; ctx.lineWidth=size; ctx.lineCap="round"; ctx.lineJoin="round"; ctx.stroke(); last.current=p; };
+  const ed  = ()=>{ setDrawing(false); if(ref.current)onSave(ref.current.toDataURL()); };
+  const clr = ()=>{ ref.current.getContext("2d").clearRect(0,0,ref.current.width,ref.current.height); onSave(null); };
+  return (
+    <div>
+      <div style={{display:"flex", gap:6, marginBottom:8, alignItems:"center", flexWrap:"wrap"}}>
+        {palette.map(c=><button key={c} onClick={()=>setColor(c)} style={{width:17, height:17, borderRadius:"50%", background:c, border:color===c?"2.5px solid "+C.ink:"1px solid "+C.paperDark, cursor:"pointer", transform:color===c?"scale(1.2)":"scale(1)", flexShrink:0}}/>)}
+        {[1,2,4].map(s=><button key={s} onClick={()=>setSize(s)} style={{width:s*4+7, height:s*4+7, borderRadius:"50%", background:size===s?C.ink:C.paperDark, border:"none", cursor:"pointer", flexShrink:0}}/>)}
+        <button onClick={clr} style={{marginLeft:"auto", padding:"3px 9px", background:"transparent", border:"1px solid "+C.paperDark, borderRadius:20, cursor:"pointer", fontSize:10, color:C.inkFaint}}>clear</button>
+      </div>
+      <canvas ref={ref} width={300} height={160}
+        onMouseDown={sd} onMouseMove={dr} onMouseUp={ed} onMouseLeave={ed}
+        onTouchStart={sd} onTouchMove={dr} onTouchEnd={ed}
+        style={{width:"100%", height:160, background:"rgba(255,255,255,0.55)", borderRadius:8, border:"1.5px solid "+C.paperDark, cursor:"crosshair", display:"block", touchAction:"none"}}
+      />
+    </div>
+  );
+}
+
+function StickyNote({ note, onUpdate, onDelete }) {
+  const theme = NOTE_THEMES[note.themeIdx||0];
+  const [showCanvas,setShowCanvas] = useState(note.hasCanvas||false);
+  const [text,setText]             = useState(note.text||"");
+  return (
+    <div style={{background:theme.bg, border:"1.5px solid "+theme.border, borderRadius:10, marginBottom:12, boxShadow:"0 3px 12px "+C.shadowMid, animation:"fadeSlideIn 0.3s ease", position:"relative", overflow:"hidden"}}>
+      <div style={{height:4, background:"linear-gradient(to right,"+theme.accent+"40,"+theme.accent+","+theme.accent+"40)"}}/>
+      <div style={{display:"flex", alignItems:"center", gap:7, padding:"8px 12px 6px", borderBottom:"1px solid "+theme.border+"60"}}>
+        <div style={{fontSize:10, color:theme.text, opacity:0.45, fontStyle:"italic"}}>{note.createdAt}</div>
+        {note.tag && <span style={{fontSize:10, padding:"1px 8px", borderRadius:20, background:theme.accent+"20", color:theme.accent, border:"1px solid "+theme.accent+"40"}}>{note.tag}</span>}
+        <div style={{marginLeft:"auto", display:"flex", gap:5, alignItems:"center"}}>
+          {NOTE_THEMES.map((t,i)=>(
+            <button key={i} onClick={()=>onUpdate(note.id,{themeIdx:i})} style={{width:11, height:11, borderRadius:"50%", background:t.accent, border:note.themeIdx===i?"2px solid "+theme.text:"none", cursor:"pointer", padding:0, opacity:note.themeIdx===i?1:0.4}}/>
+          ))}
+          <button onClick={()=>onDelete(note.id)} style={{background:"none", border:"none", cursor:"pointer", color:theme.text, opacity:0.4, fontSize:14, padding:0, marginLeft:3}}>×</button>
+        </div>
+      </div>
+      <div style={{padding:"10px 13px 12px"}}>
+        <textarea value={text} onChange={e=>setText(e.target.value)} onBlur={()=>onUpdate(note.id,{text})} placeholder="Write a thought, a reminder, a sketch idea..." style={{width:"100%", background:"transparent", border:"none", outline:"none", color:theme.text, fontFamily:"'DM Sans', sans-serif", fontSize:14, lineHeight:1.65, resize:"none", minHeight:64, boxSizing:"border-box"}} rows={3}/>
+        {showCanvas && (
+          <div style={{marginTop:8, borderTop:"1px solid "+theme.border+"60", paddingTop:10}}>
+            <StickyCanvas canvasData={note.canvasData} onSave={d=>onUpdate(note.id,{canvasData:d,hasCanvas:!!d})}/>
+          </div>
+        )}
+        <div style={{display:"flex", gap:6, marginTop:9, alignItems:"center"}}>
+          <button onClick={()=>setShowCanvas(s=>!s)} style={{padding:"3px 10px", borderRadius:20, cursor:"pointer", fontSize:11, background:showCanvas?theme.accent+"20":"transparent", border:"1px solid "+(showCanvas?theme.accent:theme.border), color:showCanvas?theme.accent:theme.text, opacity:showCanvas?1:0.6}}>
+            {showCanvas?"✦ brush open":"○ add brush"}
+          </button>
+          {note.canvasData&&!showCanvas&&<span style={{fontSize:10, color:theme.accent, opacity:0.7}}>has drawing</span>}
+          <input value={note.tag||""} onChange={e=>onUpdate(note.id,{tag:e.target.value})} placeholder="tag..." style={{...inp, width:85, padding:"3px 8px", fontSize:11, background:"transparent", border:"1px solid "+theme.border, color:theme.text, boxShadow:"none", marginLeft:"auto"}}/>
+        </div>
+      </div>
+      <LeafMark accent={theme.accent}/>
+    </div>
+  );
+}
+
+function StudyTab() {
+  const [notes,setNotes] = useState([
+    {id:"n1",text:"Build something timeless ✦",tag:"idea",   themeIdx:0,createdAt:"Mar 19",canvasData:null,hasCanvas:false},
+    {id:"n2",text:"The best tea is shared in good company.", tag:"thought",themeIdx:1,createdAt:"Mar 18",canvasData:null,hasCanvas:false},
+  ]);
+  const [filter,setFilter] = useState("all");
+  const add = ()=>{ const d=new Date().toLocaleDateString("en-US",{month:"short",day:"numeric"}); setNotes(p=>[{id:uid(),text:"",tag:"",themeIdx:Math.floor(Math.random()*NOTE_THEMES.length),createdAt:d,canvasData:null,hasCanvas:false},...p]); };
+  const upd = (id,patch)=>setNotes(p=>p.map(n=>n.id===id?{...n,...patch}:n));
+  const del = id=>setNotes(p=>p.filter(n=>n.id!==id));
+  const tags     = ["all",...Array.from(new Set(notes.map(n=>n.tag).filter(Boolean)))];
+  const filtered = filter==="all"?notes:notes.filter(n=>n.tag===filter);
+  return (
+    <div style={{animation:"fadeSlideIn 0.3s ease"}}>
+      <SectionTitle text="The Study" sub="書房"/>
+      <div style={{display:"flex", gap:7, marginBottom:14, alignItems:"center", flexWrap:"wrap"}}>
+        <button onClick={add} style={{padding:"8px 16px", borderRadius:20, background:C.wood, border:"none", color:C.woodText, cursor:"pointer", fontSize:13, fontWeight:500}}>+ New note</button>
+        <div style={{display:"flex", gap:4, flexWrap:"wrap"}}>
+          {tags.map(t=><button key={t} onClick={()=>setFilter(t)} style={{padding:"4px 10px", borderRadius:20, cursor:"pointer", fontSize:10, background:filter===t?C.goldBg:"transparent", border:"1px solid "+(filter===t?C.gold:C.paperDark), color:filter===t?C.gold:C.inkFaint}}>{t}</button>)}
+        </div>
+      </div>
+      <div style={{fontSize:10, color:C.inkFaint, marginBottom:12}}>{filtered.length} {filtered.length===1?"note":"notes"} in the study</div>
+      {filtered.length===0
+        ? <div style={{textAlign:"center", padding:"30px 0", color:C.inkFaint, fontSize:14}}>The study awaits your thoughts...</div>
+        : filtered.map(note=><StickyNote key={note.id} note={note} onUpdate={upd} onDelete={del}/>)
+      }
+    </div>
+  );
+}
+
+function FocusTimer() {
+  const [mins,setMins]       = useState(25);
+  const [secs,setSecs]       = useState(0);
+  const [running,setRunning] = useState(false);
+  const [sel,setSel]         = useState(25);
+  const ref = useRef(null);
+  useEffect(()=>{
+    if(running){ ref.current=setInterval(()=>{ setSecs(s=>{ if(s===0){ setMins(m=>{ if(m===0){ setRunning(false); clearInterval(ref.current); return 0; } return m-1; }); return 59; } return s-1; }); },1000); }
+    else clearInterval(ref.current);
+    return ()=>clearInterval(ref.current);
+  },[running]);
+  const reset = m=>{ setRunning(false); setMins(m); setSecs(0); setSel(m); };
+  const pct  = ((sel*60-(mins*60+secs))/(sel*60))*100;
+  const circ = 2*Math.PI*46;
+  return (
+    <div style={{display:"flex", flexDirection:"column", alignItems:"center", gap:18}}>
+      <div style={{position:"relative", width:114, height:114}}>
+        <svg width="114" height="114" viewBox="0 0 114 114">
+          <circle cx="57" cy="57" r="46" fill="none" stroke={C.paperDark} strokeWidth="3"/>
+          <circle cx="57" cy="57" r="46" fill="none" stroke={C.cinnabar} strokeWidth="3" strokeDasharray={circ} strokeDashoffset={circ-(pct/100)*circ} strokeLinecap="round" transform="rotate(-90 57 57)" style={{transition:"stroke-dashoffset 0.5s ease"}}/>
+          <circle cx="57" cy="57" r="38" fill="none" stroke={C.paperDark} strokeWidth="0.8"/>
+        </svg>
+        <div style={{position:"absolute", inset:0, display:"flex", flexDirection:"column", alignItems:"center", justifyContent:"center"}}>
+          <div style={{fontWeight:600, fontSize:22, color:C.ink, lineHeight:1}}>{String(mins).padStart(2,"0")}:{String(secs).padStart(2,"0")}</div>
+          <div style={{fontSize:9, color:C.zhFade, marginTop:3, fontFamily:"serif", letterSpacing:"0.1em"}}>靜思</div>
+        </div>
+      </div>
+      <div style={{display:"flex", gap:7}}>
+        {[15,25,45].map(p=>(
+          <button key={p} onClick={()=>reset(p)} style={{padding:"6px 15px", borderRadius:20, cursor:"pointer", background:sel===p?C.wood:"transparent", border:"1.5px solid "+(sel===p?C.wood:C.paperDark), color:sel===p?C.woodText:C.inkFaint, fontSize:12}}>{p}m</button>
+        ))}
+      </div>
+      <button onClick={()=>setRunning(r=>!r)} style={{padding:"11px 36px", borderRadius:8, cursor:"pointer", background:running?C.wood:C.cinnabarBg, border:"1.5px solid "+(running?C.wood:C.cinnabar), color:running?C.woodText:C.cinnabar, fontSize:14, fontWeight:500}}>
+        {running?"Pause":"Begin"}
+      </button>
+      <div style={{textAlign:"center", padding:"14px 18px", background:"linear-gradient(135deg,"+C.wood+","+C.woodLight+")", borderRadius:10, border:"1px solid "+C.woodBorder, maxWidth:290, position:"relative", overflow:"hidden"}}>
+        <div style={{position:"absolute", top:6, right:10, fontFamily:"serif", fontSize:20, color:C.woodBorder, opacity:0.6}}>靜</div>
+        <div style={{fontSize:13, color:C.woodText, lineHeight:1.7, fontStyle:"italic"}}>"In stillness, truth reveals itself."</div>
+      </div>
+    </div>
+  );
+}
+
+function App() {
+  const [tab,setTab]     = useState("todo");
+  const [curProjId,setCurProjId] = useState("p1");
+
+  const [tasks,setTasks] = useState([
+    {id:1, text:"Design the app interface",  priority:"high",   category:"creative", dueDate:"", done:false, projectId:"p1"},
+    {id:2, text:"Choose the colour palette", priority:"medium", category:"creative", dueDate:"", done:true,  projectId:"p1"},
+    {id:3, text:"Morning tea ritual",        priority:"low",    category:"health",   dueDate:"", done:false, projectId:null},
+  ]);
+
+  const [projects,setProjects] = useState([
+    { id:"p1", name:"Garden App", description:"A cozy productivity sanctuary",
+      health:"thriving", dueDate:"2026-04-30", startDate:"2026-03-01", category:"creative",
+      milestones:[{id:"m1",text:"UI design complete",done:true},{id:"m2",text:"Core features built",done:false},{id:"m3",text:"Beta launch",done:false}],
+      kanbanCards:[
+        {id:"k1",text:"Project scaffolding",priority:"high",  category:"work",kanbanCol:"done",      startDate:"2026-03-01",endDate:"2026-03-05"},
+        {id:"k2",text:"Navigation and tabs",priority:"high",  category:"work",kanbanCol:"done",      startDate:"2026-03-05",endDate:"2026-03-12"},
+        {id:"k3",text:"Task management",    priority:"high",  category:"work",kanbanCol:"inprogress",startDate:"2026-03-12",endDate:"2026-03-25"},
+        {id:"k4",text:"Project tracking",   priority:"medium",category:"work",kanbanCol:"inprogress",startDate:"2026-03-19",endDate:"2026-04-05"},
+        {id:"k5",text:"Polish and testing", priority:"medium",category:"work",kanbanCol:"todo",      startDate:"2026-04-05",endDate:"2026-04-20"},
+        {id:"k6",text:"Release",            priority:"high",  category:"work",kanbanCol:"todo",      startDate:"2026-04-20",endDate:"2026-04-30"},
+      ]
+    },
+    {id:"p2",name:"Portfolio Site",description:"Personal portfolio redesign",health:"growing",dueDate:"2026-05-15",startDate:"2026-04-01",category:"creative",milestones:[],kanbanCards:[]},
+  ]);
+
+  const [addingProj,setAddingProj] = useState(false);
+  const [newProj,setNewProj]       = useState({name:"",description:"",health:"growing",dueDate:"",startDate:today(),category:""});
+
+  const addTask    = t   => setTasks(p=>[t,...p]);
+  const toggleTask = id  => setTasks(p=>p.map(t=>t.id===id?{...t,done:!t.done}:t));
+  const deleteTask = id  => setTasks(p=>p.filter(t=>t.id!==id));
+  const assignTask = (tid,pid) => setTasks(p=>p.map(t=>t.id===tid?{...t,projectId:pid}:t));
+
+  const updateProject = (id,patch) => setProjects(p=>p.map(pr=>pr.id===id?{...pr,...patch}:pr));
+
+  const addProject = () => {
+    if(!newProj.name.trim())return;
+    setProjects(p=>[...p,{...newProj,id:"p"+uid(),milestones:[],kanbanCards:[]}]);
+    setNewProj({name:"",description:"",health:"growing",dueDate:"",startDate:today(),category:""});
+    setAddingProj(false);
+  };
+  const deleteProject = id => {
+    setProjects(p=>p.filter(pr=>pr.id!==id));
+    setTasks(p=>p.map(t=>t.projectId===id?{...t,projectId:null}:t));
+    if(curProjId===id) setCurProjId(null);
+  };
+
+  const addMs    = (pid,text) => updateProject(pid,{milestones:[...(projects.find(p=>p.id===pid)?.milestones||[]),{id:uid(),text,done:false}]});
+  const toggleMs = (pid,mid) => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{milestones:pr.milestones.map(m=>m.id===mid?{...m,done:!m.done}:m)}); };
+  const deleteMs = (pid,mid) => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{milestones:pr.milestones.filter(m=>m.id!==mid)}); };
+
+  const addCard    = (pid,card)       => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{kanbanCards:[...(pr.kanbanCards||[]),card]}); };
+  const deleteCard = (pid,cid)        => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{kanbanCards:pr.kanbanCards.filter(c=>c.id!==cid)}); };
+  const moveCard   = (pid,cid,col)    => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{kanbanCards:pr.kanbanCards.map(c=>c.id===cid?{...c,kanbanCol:col}:c)}); };
+  const updateCard = (pid,cid,patch)  => { const pr=projects.find(p=>p.id===pid); if(!pr)return; updateProject(pid,{kanbanCards:pr.kanbanCards.map(c=>c.id===cid?{...c,...patch}:c)}); };
+
+  const doneTasks = tasks.filter(t=>t.done).length;
+  const pending   = tasks.filter(t=>!t.done);
+  const completed = tasks.filter(t=>t.done);
+  const current   = projects.find(p=>p.id===curProjId);
+
+  const tabs = [
+    {id:"todo",    zh:"日",label:"Today"   },
+    {id:"current", zh:"項",label:"Active"  },
+    {id:"projects",zh:"冊",label:"Projects"},
+    {id:"study",   zh:"墨",label:"Study"   },
+    {id:"focus",   zh:"靜",label:"Focus"   },
+  ];
+
+  return (
+    <div style={{display:"flex", flexDirection:"column", minHeight:"100vh", maxWidth:"100vw", background:C.paper, fontFamily:"'DM Sans', sans-serif"}}>
+
+      {/* Header */}
+      <div style={{background:"linear-gradient(175deg,"+C.wood+" 0%,#2A1A08 60%,#382010 100%)", padding:"18px 24px 14px", textAlign:"center", flexShrink:0, boxShadow:"0 4px 24px "+C.shadowMid, position:"relative"}}>
+        <div style={{position:"absolute", bottom:0, left:0, right:0, height:2, background:"linear-gradient(to right, transparent, "+C.gold+"90, transparent)"}}/>
+        <div style={{fontFamily:"serif", fontSize:9, color:C.zhFade, letterSpacing:"0.4em", marginBottom:4, opacity:0.65}}>茶 · 息</div>
+        <div style={{fontWeight:300, fontSize:24, color:C.woodText, letterSpacing:"0.18em", textTransform:"uppercase"}}>Tea Break</div>
+        <div style={{fontSize:11, color:"#8B6830", marginTop:4, letterSpacing:"0.06em"}}>{doneTasks} of {tasks.length} complete · {projects.length} projects</div>
+      </div>
+
+      {/* Tabs */}
+      <div style={{display:"flex", flexDirection:"row", background:C.woodMid, padding:"6px 12px 0", gap:3, flexShrink:0}}>
+        {tabs.map(t=>(
+          <button key={t.id} onClick={()=>setTab(t.id)} style={{flex:1, padding:"7px 4px 6px", borderRadius:"7px 7px 0 0", border:"1px solid "+(tab===t.id?C.paperDark:"transparent"), borderBottom:tab===t.id?"1px solid "+C.paper:"1px solid transparent", background:tab===t.id?C.paper:C.woodLight, cursor:"pointer", transition:"all 0.15s", marginBottom:tab===t.id?-1:0}}>
+            <div style={{fontFamily:"serif", fontSize:10, color:tab===t.id?C.zhFainter:C.woodBorder, lineHeight:1}}>{t.zh}</div>
+            <div style={{fontSize:10, color:tab===t.id?C.cinnabar:C.woodText, marginTop:2, fontWeight:tab===t.id?600:400, letterSpacing:"0.04em"}}>{t.label}</div>
+          </button>
+        ))}
+      </div>
+
+      {/* Content */}
+      <div style={{flex:1, overflowY:"auto", overflowX:"hidden", padding:"18px 16px 40px", background:C.paper, borderTop:"1px solid "+C.paperDark}}>
+
+        {tab==="todo" && (
+          <div style={{animation:"fadeSlideIn 0.3s ease"}}>
+            <SectionTitle text="Today's Tasks" sub="今日事"/>
+            <AddTaskForm onAdd={addTask} projects={projects}/>
+            {pending.length===0 && <div style={{textAlign:"center", padding:"24px 0", color:C.inkFaint, fontSize:14}}>All tasks complete — pour yourself some tea 🍵</div>}
+            {pending.map(t=><TodoItem key={t.id} task={t} projects={projects} onToggle={toggleTask} onDelete={deleteTask} onAssign={assignTask}/>)}
+            {completed.length>0 && (
+              <>
+                <Divider opacity={0.5}/>
+                <div style={{fontSize:10, color:C.inkFaint, margin:"6px 0 10px", textAlign:"center", letterSpacing:"0.08em"}}>Completed</div>
+                {completed.map(t=><TodoItem key={t.id} task={t} projects={projects} onToggle={toggleTask} onDelete={deleteTask} onAssign={assignTask}/>)}
+              </>
+            )}
+            <div style={{marginTop:12, padding:"9px 13px", background:C.paperMid, borderRadius:8, fontSize:11, color:C.inkFaint, textAlign:"center", border:"1px solid "+C.paperDark}}>
+              Tap ◈ to link a task to a project
+            </div>
+          </div>
+        )}
+
+        {tab==="current" && (
+          <ActiveTab
+            project={current} tasks={tasks} allProjects={projects}
+            onSetCurrent={setCurProjId}
+            onAddCard={card=>current&&addCard(current.id,card)}
+            onDeleteCard={cid=>current&&deleteCard(current.id,cid)}
+            onMoveCard={(cid,col)=>current&&moveCard(current.id,cid,col)}
+            onUpdateCard={(cid,patch)=>current&&updateCard(current.id,cid,patch)}
+            onAddMilestone={addMs} onToggleMilestone={toggleMs} onDeleteMilestone={deleteMs}
+          />
+        )}
+
+        {tab==="projects" && (
+          <div style={{animation:"fadeSlideIn 0.3s ease"}}>
+            <SectionTitle text="All Projects" sub="諸項目"/>
+            <button onClick={()=>setAddingProj(a=>!a)} style={{width:"100%", padding:9, borderRadius:8, background:"transparent", border:"1.5px dashed "+C.paperDark, cursor:"pointer", color:C.inkFaint, fontSize:13, marginBottom:12}}>
+              {addingProj?"✕ Cancel":"+ Begin a new project"}
+            </button>
+            {addingProj && (
+              <div style={{marginBottom:14, padding:14, background:C.paperMid, borderRadius:10, border:"1.5px solid "+C.paperDark, animation:"fadeSlideIn 0.2s ease"}}>
+                <input value={newProj.name} onChange={e=>setNewProj(p=>({...p,name:e.target.value}))} placeholder="Project name..." style={{...inp, marginBottom:8}}/>
+                <input value={newProj.description} onChange={e=>setNewProj(p=>({...p,description:e.target.value}))} placeholder="A brief description..." style={{...inp, marginBottom:9, fontSize:13}}/>
+                <div style={{display:"flex", gap:5, flexWrap:"wrap", marginBottom:9}}>
+                  {Object.entries(HEALTH).map(([k,v])=>(
+                    <button key={k} onClick={()=>setNewProj(p=>({...p,health:k}))} style={{padding:"4px 10px", borderRadius:20, cursor:"pointer", fontSize:11, background:newProj.health===k?v.bg:"transparent", border:"1.5px solid "+(newProj.health===k?v.color:C.paperDark), color:newProj.health===k?v.color:C.inkFaint}}>{v.label}</button>
+                  ))}
+                  <select value={newProj.category} onChange={e=>setNewProj(p=>({...p,category:e.target.value}))} style={{...inp, width:"auto", padding:"4px 9px", fontSize:12}}>
+                    <option value="">category</option>
+                    {CATS.map(c=><option key={c} value={c}>{c}</option>)}
+                  </select>
+                </div>
+                <div style={{display:"flex", gap:8, marginBottom:10}}>
+                  <div style={{flex:1}}><div style={{fontSize:10, color:C.inkLight, marginBottom:4}}>Start</div><input type="date" value={newProj.startDate} onChange={e=>setNewProj(p=>({...p,startDate:e.target.value}))} style={{...inp, padding:"6px 9px", fontSize:12}}/></div>
+                  <div style={{flex:1}}><div style={{fontSize:10, color:C.inkLight, marginBottom:4}}>Due</div><input type="date" value={newProj.dueDate} onChange={e=>setNewProj(p=>({...p,dueDate:e.target.value}))} style={{...inp, padding:"6px 9px", fontSize:12}}/></div>
+                </div>
+                <button onClick={addProject} style={{width:"100%", padding:10, borderRadius:8, background:C.wood, border:"none", color:C.woodText, cursor:"pointer", fontSize:14, fontWeight:500}}>Begin this project →</button>
+              </div>
+            )}
+            {projects.map(p=>{
+              const linked  = tasks.filter(t=>t.projectId===p.id);
+              const done    = linked.filter(t=>t.done).length;
+              const pct     = linked.length>0?Math.round((done/linked.length)*100):0;
+              const health  = HEALTH[p.health]||HEALTH.growing;
+              const isCur   = p.id===curProjId;
+              return (
+                <div key={p.id} style={{background:isCur?C.goldBg:C.paperMid, borderRadius:10, padding:"14px 15px", marginBottom:10, border:"1.5px solid "+(isCur?C.goldBright+"60":C.paperDark), boxShadow:"0 2px 8px "+C.shadow, position:"relative", overflow:"hidden"}}>
+                  {isCur && <div style={{position:"absolute", top:0, left:0, right:0, height:3, background:"linear-gradient(to right, transparent, "+C.gold+", transparent)"}}/>}
+                  <div style={{display:"flex", justifyContent:"space-between", alignItems:"flex-start", marginBottom:9}}>
+                    <div style={{flex:1}}>
+                      <div style={{fontWeight:600, fontSize:15, color:C.ink}}>{p.name} {isCur&&<span style={{fontSize:10, color:C.gold, fontWeight:400}}>· active</span>}</div>
+                      {p.description&&<div style={{fontSize:12, color:C.inkLight, marginTop:1}}>{p.description}</div>}
+                    </div>
+                    <div style={{display:"flex", gap:5, alignItems:"center"}}>
+                      <span style={{fontSize:11, padding:"2px 8px", borderRadius:20, background:health.bg, color:health.color, border:"1px solid "+health.color+"50"}}>{health.label}</span>
+                      <button onClick={()=>deleteProject(p.id)} style={{background:"none", border:"none", cursor:"pointer", color:C.inkFaint, fontSize:13, padding:0}}>×</button>
+                    </div>
+                  </div>
+                  <div style={{marginBottom:8}}>
+                    <div style={{display:"flex", justifyContent:"space-between", marginBottom:4}}><span style={{fontSize:10, color:C.inkLight}}>{done}/{linked.length} tasks</span><span style={{fontSize:10, color:C.inkMid}}>{pct}%</span></div>
+                    <ProgressBar value={pct} height={5} color={pct===100?C.jadeBright:pct>60?C.jade:pct>30?C.gold:C.cinnabar}/>
+                  </div>
+                  <div style={{display:"flex", gap:6, alignItems:"center"}}>
+                    {p.dueDate&&<span style={{fontSize:10, color:C.inkFaint}}>Due {fmtD(p.dueDate)}</span>}
+                    <button onClick={()=>{ setCurProjId(p.id); setTab("current"); }} style={{marginLeft:"auto", fontSize:11, padding:"4px 12px", borderRadius:20, background:isCur?C.goldBg:"transparent", border:"1.5px solid "+(isCur?C.gold:C.paperDark), cursor:"pointer", color:isCur?C.gold:C.inkFaint}}>
+                      {isCur?"◈ active":"Set active →"}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {tab==="study" && <StudyTab/>}
+
+        {tab==="focus" && (
+          <div style={{animation:"fadeSlideIn 0.3s ease"}}>
+            <SectionTitle text="Focus and Rest" sub="靜心"/>
+            <FocusTimer/>
+          </div>
+        )}
+
+      </div>
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
